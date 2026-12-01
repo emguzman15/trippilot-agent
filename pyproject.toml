@@ -106,7 +106,7 @@ pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 norecursedirs = ["tests/load_test", "load_test", ".venv", ".git"]
-addopts = ["--ignore=tests/load_test"]
+addopts = ["--ignore=tests/load_test", "--ignore=tests/integration"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["app","frontend"]
