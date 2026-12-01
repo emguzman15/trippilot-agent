@@ -1,78 +1,102 @@
-# ruff: noqa
-# Copyright 2026 Google LLC
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# app/agent.py
+from google.adk.agents import LlmAgent, ParallelAgent, SequentialAgent
+from google.adk.apps.app import App, EventsCompactionConfig
+from app.memory.async_consolidator import (
+    schedule_async_memory_consolidation,
+)
+from app.observability.tracing import configure_tracing
+from app.plugins.observability_plugin import ObservabilityPlugin
+from app.plugins.policy_guardrail import TripPilotPolicyPlugin
+from app.prompts import COORDINATOR_CONSTITUTION
+from app.tools.booking_tools import (
+    cancel_reservation_tool,
+    commit_booking_tool,
+)
+from app.tools.travel_tools import (
+    fetch_destination_weather_alert,
+    lookup_traveler_loyalty_profile,
+    search_synthetic_flights,
+    search_synthetic_hotels,
+)
 
-import datetime
-from zoneinfo import ZoneInfo
+configure_tracing()
 
-from google.adk.agents import Agent
-from google.adk.apps import App
-from google.adk.models import Gemini
-from google.genai import types
+FLASH_MODEL = "gemini-2.5-flash"
+PRO_MODEL = "gemini-2.5-pro"
 
+flight_scout = LlmAgent(
+    name="flight_scout",
+    model=FLASH_MODEL,
+    instruction="Fetch matching synthetic flight options using your tool.",
+    tools=[search_synthetic_flights],
+    output_key="flight_options",
+)
 
-MODEL = "gemini-3.8-flash"
+hotel_scout = LlmAgent(
+    name="hotel_scout",
+    model=FLASH_MODEL,
+    instruction="Fetch matching synthetic hotel options using your tool.",
+    tools=[search_synthetic_hotels],
+    output_key="hotel_options",
+)
 
+weather_scout = LlmAgent(
+    name="weather_scout",
+    model=FLASH_MODEL,
+    instruction="Check destination weather alerts for disruption risk.",
+    tools=[fetch_destination_weather_alert],
+    output_key="weather_alerts",
+)
 
-def get_weather(query: str) -> str:
-    """Simulates a web search. Use it get information on weather.
+travel_research_scouts = ParallelAgent(
+    name="travel_research_scouts",
+    sub_agents=[flight_scout, hotel_scout, weather_scout],
+)
 
-    Args:
-        query: A string containing the location to get weather information for.
-
-    Returns:
-        A string with the simulated weather information for the queried location.
-    """
-    if "sf" in query.lower() or "san francisco" in query.lower():
-        return "It's 60 degrees and foggy."
-    return "It's 90 degrees and sunny."
-
-
-def get_current_time(query: str) -> str:
-    """Simulates getting the current time for a city.
-
-    Args:
-        city: The name of the city to get the current time for.
-
-    Returns:
-        A string with the current time information.
-    """
-    if "sf" in query.lower() or "san francisco" in query.lower():
-        tz_identifier = "America/Los_Angeles"
-    else:
-        return f"Sorry, I don't have timezone information for query: {query}."
-
-    tz = ZoneInfo(tz_identifier)
-    now = datetime.datetime.now(tz)
-    return f"The current time for query {query} is {now.strftime('%Y-%m-%d %H:%M:%S %Z%z')}"
-
-
-root_agent = Agent(
-    # Keep in sync with create_params.root_agent_name in agents-cli-manifest.yaml:
-    # telemetry reports this name as gen_ai.agent.name, and agents-cli reports the
-    # manifest's value. Renaming the agent only here makes the two disagree, and
-    # anything selecting traces by name stops finding this agent's.
-    name="trippilot_agent",
-    model=Gemini(
-        model=MODEL,
-        retry_options=types.HttpRetryOptions(attempts=3),
+itinerary_architect = LlmAgent(
+    name="itinerary_architect",
+    model=PRO_MODEL,
+    instruction=(
+        "Synthesize {flight_options}, {hotel_options}, and "
+        "{weather_alerts} into a ranked, disruption-resilient itinerary "
+        "explaining cost, reliability, and refundability trade-offs."
     ),
-    instruction="You are a helpful AI assistant designed to provide accurate and useful information.",
-    tools=[get_weather, get_current_time],
+    output_key="recommended_itinerary",
+)
+
+planning_pipeline = SequentialAgent(
+    name="trip_planning_pipeline",
+    sub_agents=[travel_research_scouts, itinerary_architect],
+)
+
+booking_executor = LlmAgent(
+    name="booking_executor",
+    model=FLASH_MODEL,
+    instruction=(
+        "Execute synthetic bookings or cancellations only when the "
+        "traveler selects a specific option. Always honor confirmation "
+        "prompts."
+    ),
+    tools=[commit_booking_tool, cancel_reservation_tool],
+)
+
+root_agent = LlmAgent(
+    name="trip_pilot_coordinator",
+    model=FLASH_MODEL,
+    instruction=COORDINATOR_CONSTITUTION,
+    tools=[lookup_traveler_loyalty_profile],
+    sub_agents=[planning_pipeline, booking_executor],
+    after_agent_callback=schedule_async_memory_consolidation,
 )
 
 app = App(
+    name="trippilot",
     root_agent=root_agent,
-    name="app",
+    plugins=[TripPilotPolicyPlugin(), ObservabilityPlugin()],
+    events_compaction_config=EventsCompactionConfig(
+        compaction_interval=4,
+        overlap_size=1,
+        token_threshold=8000,
+        event_retention_size=4,
+    ),
 )
