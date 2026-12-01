@@ -22,12 +22,12 @@ from app.tools.travel_tools import (
 
 configure_tracing()
 
-# Strategic Model Routing:
-# - LITE_MODEL: ultra-low-latency parallel data-gathering scouts
-# - FAST_MODEL: fast agentic routing, tool execution, and compaction
-#   (Gemini 4 Hydrogen; swap to "gemini-3.8-flash" if you prefer Flash 3.8)
+# Strategic 3-Tier Model Routing (override via env vars if desired):
+# - LITE_MODEL: ultra-low-latency parallel scouts
+# - FAST_MODEL: fast routing, compaction, and booking execution
+#   (Gemini 4 Hydrogen; or set to "gemini-3.8-flash")
 # - PLANNING_MODEL: deep multi-constraint itinerary reasoning
-#   (Gemini 4 Carbon; swap to "gemini-3.1-pro-preview" if preferred)
+#   (Gemini 4 Carbon; or set to "gemini-3.1-pro-preview")
 LITE_MODEL = os.getenv("TRIPPILOT_LITE_MODEL", "gemini-3.5-flash-lite")
 FAST_MODEL = os.getenv("TRIPPILOT_FAST_MODEL", "gemini-4-hydrogen")
 PLANNING_MODEL = os.getenv("TRIPPILOT_PLANNING_MODEL", "gemini-4-carbon")
