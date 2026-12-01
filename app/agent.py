@@ -1,4 +1,5 @@
 # app/agent.py
+import os
 from google.adk.agents import LlmAgent, ParallelAgent, SequentialAgent
 from google.adk.apps.app import App, EventsCompactionConfig
 from app.memory.async_consolidator import (
@@ -21,12 +22,19 @@ from app.tools.travel_tools import (
 
 configure_tracing()
 
-FLASH_MODEL = "gemini-2.5-flash"
-PRO_MODEL = "gemini-2.5-pro"
+# Strategic Model Routing:
+# - LITE_MODEL: ultra-low-latency parallel data-gathering scouts
+# - FAST_MODEL: fast agentic routing, tool execution, and compaction
+#   (Gemini 4 Hydrogen; swap to "gemini-3.8-flash" if you prefer Flash 3.8)
+# - PLANNING_MODEL: deep multi-constraint itinerary reasoning
+#   (Gemini 4 Carbon; swap to "gemini-3.1-pro-preview" if preferred)
+LITE_MODEL = os.getenv("TRIPPILOT_LITE_MODEL", "gemini-3.5-flash-lite")
+FAST_MODEL = os.getenv("TRIPPILOT_FAST_MODEL", "gemini-4-hydrogen")
+PLANNING_MODEL = os.getenv("TRIPPILOT_PLANNING_MODEL", "gemini-4-carbon")
 
 flight_scout = LlmAgent(
     name="flight_scout",
-    model=FLASH_MODEL,
+    model=LITE_MODEL,
     instruction="Fetch matching synthetic flight options using your tool.",
     tools=[search_synthetic_flights],
     output_key="flight_options",
@@ -34,7 +42,7 @@ flight_scout = LlmAgent(
 
 hotel_scout = LlmAgent(
     name="hotel_scout",
-    model=FLASH_MODEL,
+    model=LITE_MODEL,
     instruction="Fetch matching synthetic hotel options using your tool.",
     tools=[search_synthetic_hotels],
     output_key="hotel_options",
@@ -42,7 +50,7 @@ hotel_scout = LlmAgent(
 
 weather_scout = LlmAgent(
     name="weather_scout",
-    model=FLASH_MODEL,
+    model=LITE_MODEL,
     instruction="Check destination weather alerts for disruption risk.",
     tools=[fetch_destination_weather_alert],
     output_key="weather_alerts",
@@ -55,7 +63,7 @@ travel_research_scouts = ParallelAgent(
 
 itinerary_architect = LlmAgent(
     name="itinerary_architect",
-    model=PRO_MODEL,
+    model=PLANNING_MODEL,
     instruction=(
         "Synthesize {flight_options}, {hotel_options}, and "
         "{weather_alerts} into a ranked, disruption-resilient itinerary "
@@ -71,7 +79,7 @@ planning_pipeline = SequentialAgent(
 
 booking_executor = LlmAgent(
     name="booking_executor",
-    model=FLASH_MODEL,
+    model=FAST_MODEL,
     instruction=(
         "Execute synthetic bookings or cancellations only when the "
         "traveler selects a specific option. Always honor confirmation "
@@ -82,7 +90,7 @@ booking_executor = LlmAgent(
 
 root_agent = LlmAgent(
     name="trip_pilot_coordinator",
-    model=FLASH_MODEL,
+    model=FAST_MODEL,
     instruction=COORDINATOR_CONSTITUTION,
     tools=[lookup_traveler_loyalty_profile],
     sub_agents=[planning_pipeline, booking_executor],
