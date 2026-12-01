@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from .agent import app
+# app/__init__.py
+from app.agent import app, root_agent
 
-__all__ = ["app"]
+__all__ = ["app", "root_agent"]
+
